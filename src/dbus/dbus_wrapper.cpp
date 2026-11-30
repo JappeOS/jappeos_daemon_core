@@ -21,6 +21,9 @@
 #include <format>
 #include <chrono>
 #include <unistd.h>
+#include <cerrno>
+#include <fcntl.h>
+#include <system_error>
 
 namespace JappeStudios::JappeOS::DaemonCore::DBus
 {
@@ -114,6 +117,57 @@ namespace JappeStudios::JappeOS::DaemonCore::DBus
             if (!dbus_message_iter_close_container(&dest, &out))
                 throw DBusException(DBUS_ERROR_NO_MEMORY, "Cannot close D-Bus container");
         }
+    }
+
+    UnixFd::~UnixFd()
+    {
+        if (IsValid())
+            close(_fd); // Never retry close on Linux, including EINTR.
+    }
+
+    UnixFd UnixFd::Adopt(const int fd)
+    {
+        if (fd < 0)
+            throw std::invalid_argument("Cannot adopt a negative file descriptor");
+        return UnixFd(fd);
+    }
+
+    UnixFd UnixFd::Duplicate(const int fd)
+    {
+        int copy;
+        do
+        {
+            copy = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+        } while (copy < 0 && errno == EINTR);
+
+        if (copy < 0)
+            throw std::system_error(errno, std::generic_category(), "Cannot duplicate Unix file descriptor");
+
+        return UnixFd(copy);
+    }
+
+    UnixFd::UnixFd(const UnixFd& other)
+        : UnixFd(other.IsValid() ? Duplicate(other.Get()) : UnixFd{}) {}
+
+    UnixFd& UnixFd::operator=(const UnixFd& other)
+    {
+        if (this != &other)
+        {
+            UnixFd copy(other);
+            *this = std::move(copy);
+        }
+        return *this;
+    }
+
+    UnixFd& UnixFd::operator=(UnixFd&& other) noexcept
+    {
+        if (this != &other)
+        {
+            if (IsValid())
+                close(_fd);
+            _fd = other.Release();
+        }
+        return *this;
     }
 
     DBusVariant::ArrayPayload::ArrayPayload(DBusMessageIter& source)
@@ -386,6 +440,11 @@ namespace JappeStudios::JappeOS::DaemonCore::DBus
     }
 
     DBusConnection* Connection::GetRawConnection() const { return _conn; }
+
+    bool Connection::CanSendUnixFd() const
+    {
+        return dbus_connection_can_send_type(GetRawConnection(), DBUS_TYPE_UNIX_FD);
+    }
 
     void Connection::Register(Object* object)
     {
@@ -754,6 +813,9 @@ namespace JappeStudios::JappeOS::DaemonCore::DBus
 
     Message Message::SendWithReply(const Connection& conn, const int timeoutMilliseconds) const
     {
+        if (dbus_message_contains_unix_fds(_msg) && !conn.CanSendUnixFd())
+            throw DBusException(DBUS_ERROR_NOT_SUPPORTED, "Connection cannot send Unix file descriptors");
+
         DBusError err;
         dbus_error_init(&err);
 
@@ -799,6 +861,9 @@ namespace JappeStudios::JappeOS::DaemonCore::DBus
 
     void Message::Send(const Connection& conn) const
     {
+        if (dbus_message_contains_unix_fds(_msg) && !conn.CanSendUnixFd())
+            throw DBusException(DBUS_ERROR_NOT_SUPPORTED, "Connection cannot send Unix file descriptors");
+
         if (const auto result = dbus_connection_send(conn.GetRawConnection(), _msg, nullptr); !result)
         {
             throw DBusException(DBUS_ERROR_FAILED, "Send failed");

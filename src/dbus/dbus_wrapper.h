@@ -82,6 +82,61 @@ namespace JappeStudios::JappeOS::DaemonCore::DBus
     };
 
     /**
+     * @brief Owning Unix file descriptor, marshalled as D-Bus type 'h'.
+     *
+     * Adopt transfers ownership; Duplicate borrows and duplicates an existing fd.
+     * Copies duplicate with FD_CLOEXEC; moves transfer ownership. Destruction
+     * closes the descriptor. Duplicates share the underlying file offset/status.
+     * An empty or moved-from value has Get() == -1 and cannot be sent.
+     */
+    class UnixFd
+    {
+    public:
+        UnixFd() noexcept = default;
+        ~UnixFd();
+
+        UnixFd(const UnixFd& other);
+        UnixFd& operator=(const UnixFd& other);
+
+        UnixFd(UnixFd&& other) noexcept : _fd(other.Release()) {}
+        UnixFd& operator=(UnixFd&& other) noexcept;
+
+        /**
+         * @brief Requires a valid descriptor. Preserves its existing descriptor flags.
+         * @param fd The file descriptor to adopt
+         * @return The UnixFd instance
+         */
+        [[nodiscard]] static UnixFd Adopt(int fd);
+
+        /**
+         * @brief Leaves fd owned by the caller; throws std::system_error on failure.
+         * @param fd The file descriptor to duplicate
+         * @return The UnixFd instance
+         */
+        [[nodiscard]] static UnixFd Duplicate(int fd);
+
+        /**
+         * @return The file descriptor
+         */
+        [[nodiscard]] int Get() const noexcept { return _fd; }
+
+        /**
+         * @return Whether the file descriptor is valid
+         */
+        [[nodiscard]] bool IsValid() const noexcept { return _fd >= 0; }
+        //
+        /**
+         * @brief Transfers ownership to the caller, who must close the returned fd.
+         * @return The file descriptor
+         */
+        [[nodiscard]] int Release() noexcept { return std::exchange(_fd, -1); }
+
+    private:
+        explicit UnixFd(const int fd) noexcept : _fd(fd) {}
+        int _fd{-1};
+    };
+
+    /**
      * @brief Simple helper method to append to a DBusMessageIter.
      */
     static void AppendValue(DBusMessageIter& it, const int type, const void* value)
@@ -215,6 +270,12 @@ namespace JappeStudios::JappeOS::DaemonCore::DBus
     struct DBusSignatureTraits
     {
         static_assert(alwaysFalse<T>, "Unsupported D-Bus type");
+    };
+
+    template<>
+    struct DBusSignatureTraits<UnixFd>
+    {
+        static const char* get() { return DBUS_TYPE_UNIX_FD_AS_STRING; }
     };
 
     template<>
@@ -545,6 +606,19 @@ namespace JappeStudios::JappeOS::DaemonCore::DBus
 #pragma region SetTraits
 
     template<>
+    struct DBusSetTraits<UnixFd>
+    {
+        static constexpr int type = DBUS_TYPE_UNIX_FD;
+        static void append(DBusMessageIter& it, const UnixFd& value)
+        {
+            if (!value.IsValid())
+                throw DBusException(DBUS_ERROR_INVALID_ARGS, "Cannot send an empty UnixFd");
+            const int fd = value.Get();
+            AppendValue(it, type, &fd); // libdbus duplicates it into the message.
+        }
+    };
+
+    template<>
     struct DBusSetTraits<bool>
     {
         static constexpr int type = DBUS_TYPE_BOOLEAN;
@@ -821,6 +895,27 @@ namespace JappeStudios::JappeOS::DaemonCore::DBus
 
     // ========== GET TRAITS ==========
 #pragma region GetTraits
+
+    template<>
+    struct DBusGetTraits<UnixFd>
+    {
+        static constexpr int type = DBUS_TYPE_UNIX_FD;
+        static UnixFd get(DBusMessageIter& it)
+        {
+            // Validate here too: container readers call traits directly.
+            if (dbus_message_iter_get_arg_type(&it) != type)
+                throw DBusException(DBUS_ERROR_INVALID_ARGS, "Expected a Unix file descriptor");
+
+            int fd = -1;
+            dbus_message_iter_get_basic(&it, &fd);
+            if (fd < 0)
+                throw DBusException(DBUS_ERROR_FAILED, "Cannot duplicate D-Bus file descriptor");
+
+            auto value = UnixFd::Adopt(fd);
+            dbus_message_iter_next(&it);
+            return value;
+        }
+    };
 
     template<>
     struct DBusGetTraits<bool>
@@ -1129,6 +1224,9 @@ namespace JappeStudios::JappeOS::DaemonCore::DBus
 
             switch (argType)
             {
+                case DBUS_TYPE_UNIX_FD:
+                    return DBusVariant::make(DBusGetTraits<UnixFd>::get(it));
+
                 case DBUS_TYPE_BOOLEAN:
                     return DBusVariant::make(DBusGetTraits<bool>::get(it));
 
@@ -1322,6 +1420,11 @@ namespace JappeStudios::JappeOS::DaemonCore::DBus
          * @return Raw DBusConnection pointer (still owned by this object)
          */
         [[nodiscard]] DBusConnection* GetRawConnection() const;
+
+        /**
+         * @brief Whether this connection negotiated Unix descriptor passing.
+         */
+        [[nodiscard]] bool CanSendUnixFd() const;
 
         /**
          * @brief Registers an object to handle messages for a specific path.
