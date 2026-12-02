@@ -20,6 +20,9 @@
 #include <functional>
 #include <unordered_map>
 #include <cstddef>
+#include <format>
+
+#include "logging/logger.h"
 
 namespace JappeStudios::JappeOS::DaemonCore::Utils
 {
@@ -27,9 +30,9 @@ namespace JappeStudios::JappeOS::DaemonCore::Utils
     class Event
     {
     public:
-        using Handler = std::function<void(Args...)>;
+        explicit Event(std::string name = "") : _name(name.empty() ? "EventHandler" : std::move(name)) {}
 
-        ~Event() { Clear(); }
+        using Handler = std::function<void(Args...)>;
 
         std::size_t Subscribe(Handler handler)
         {
@@ -43,11 +46,22 @@ namespace JappeStudios::JappeOS::DaemonCore::Utils
             _handlers.erase(id);
         }
 
-        void operator()(Args... args) const
+        void operator()(Args... args) const noexcept
         {
-            for (auto& [id, handler] : _handlers)
+            for (auto handlers = _handlers; auto& [id, handler] : handlers)
             {
-                handler(args...);
+                try
+                {
+                    handler(args...);
+                }
+                catch (const std::exception& e)
+                {
+                    Log().Err(std::format("Event handler named `{}` threw an exception: {}", _name, e.what()));
+                }
+                catch (...)
+                {
+                    Log().Err(std::format("Event handler named `{}` threw an unknown exception.", _name));
+                }
             }
         }
 
@@ -57,7 +71,11 @@ namespace JappeStudios::JappeOS::DaemonCore::Utils
         }
 
     private:
+        std::string _name;
         std::unordered_map<std::size_t, Handler> _handlers;
         std::size_t _nextId = 0;
+
+    private:
+        CREATE_LOGGER("Event");
     };
 }
