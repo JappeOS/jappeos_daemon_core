@@ -111,6 +111,72 @@ namespace JappeStudios::JappeOS::DaemonCore
         void Run();
 
     public:
+        [[nodiscard]] static std::string GetName()
+        {
+            NULL_CHECK_VAR(s_instance, "s_instance");
+            if (!s_instance->_daemonName.empty())
+                return s_instance->_daemonName;
+
+            constexpr char link[] = "/proc/self/exe";
+            std::string path(256, '\0');
+
+            for (;;)
+            {
+                const ssize_t n = ::readlink(link, path.data(), path.size());
+
+                if (n < 0)
+                {
+                    if (errno == EINTR)
+                        continue;
+
+                    throw std::system_error(
+                        errno,
+                        std::generic_category(),
+                        "readlink(/proc/self/exe)"
+                    );
+                }
+
+                if (static_cast<std::size_t>(n) < path.size())
+                {
+                    path.resize(static_cast<std::size_t>(n));
+                    break;
+                }
+
+                if (path.size() > path.max_size() / 2)
+                    throw std::length_error("executable path is too long");
+
+                path.resize(path.size() * 2);
+            }
+
+            constexpr std::string_view deleted = " (deleted)";
+            if (path.size() >= deleted.size() &&
+                path.compare(path.size() - deleted.size(), deleted.size(), deleted) == 0)
+            {
+                path.resize(path.size() - deleted.size());
+            }
+
+            const auto slash = path.find_last_of('/');
+            std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1);
+
+            for (char& c : name)
+            {
+                const bool safe =
+                    (c >= 'a' && c <= 'z') ||
+                    (c >= 'A' && c <= 'Z') ||
+                    (c >= '0' && c <= '9') ||
+                    c == '.' || c == '_' || c == '-';
+
+                if (!safe)
+                    c = '_';
+            }
+
+            if (name.empty() || name == "." || name == "..")
+                throw std::runtime_error("Executable has no usable basename");
+
+            s_instance->_daemonName = name;
+            return name;
+        }
+
         [[nodiscard]] static Logging::DaemonLogger& GetLogger()
         {
             NULL_CHECK_VAR(s_instance, "s_instance");
@@ -179,6 +245,7 @@ namespace JappeStudios::JappeOS::DaemonCore
         std::optional<DaemonDBusConfig> _dbusConfig;
 
         DaemonClass*           _daemonInstance = nullptr;
+        std::string            _daemonName;
         Logging::DaemonLogger* _logger = nullptr;
         DBus::Connection*      _conn = nullptr;
         std::unique_ptr<DBus::Connection> _systemConn = nullptr;

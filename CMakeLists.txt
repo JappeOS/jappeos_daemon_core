@@ -33,6 +33,10 @@ set(JAPPEOS_DAEMON_SOURCES
         src/system/os_utils.h
         src/system/init_boot_file.h
         src/utils/event.h
+        src/config/config_file.cpp
+        src/config/config_file.h
+        src/utils/fs_utils.h
+        vendor/toml.hpp
 )
 
 function(jappeos_configure_target target_name)
