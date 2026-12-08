@@ -71,15 +71,16 @@ namespace JappeStudios::JappeOS::DaemonCore::Config
         );
 
         const auto key = GetKey(*entry);
-        const auto [_, inserted] = _map.emplace(key, std::move(entry));
+        const auto [entryIt, inserted] = _map.emplace(key, std::move(entry));
         if (!inserted)
             throw std::runtime_error("Config entry already exists");
 
+        auto& storedEntry = *entryIt->second;
         if (const auto it = _loadedData.find(key); it != _loadedData.end())
         {
             try
             {
-                entry->Set(it->second);
+                storedEntry.Set(it->second);
             }
             catch (const std::exception& e)
             {
@@ -104,7 +105,7 @@ namespace JappeStudios::JappeOS::DaemonCore::Config
             ));
         }
 
-        return *entry;
+        return storedEntry;
     }
 
     bool ConfigFile::RemoveEntry(const ConfigEntry& entry)

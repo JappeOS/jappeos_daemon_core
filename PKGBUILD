@@ -1,3 +1,3 @@
-pkgver=1.8.0
+pkgver=1.8.1
 _tag=main-v1.8.0-1
 pkgrel=1

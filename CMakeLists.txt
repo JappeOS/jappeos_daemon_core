@@ -87,3 +87,27 @@ add_library(jappeos_daemon_core::jappeos_daemon_core
         ALIAS jappeos_daemon_core
 )
 jappeos_configure_target(jappeos_daemon_core)
+
+# Integration tests are opt-in when this library is embedded by a daemon.
+option(JAPPEOS_BUILD_TESTS "Build config and isolated D-Bus integration tests" OFF)
+if(JAPPEOS_BUILD_TESTS)
+    enable_testing()
+    add_executable(config_file_test tests/config_file.cpp)
+    target_link_libraries(config_file_test PRIVATE jappeos_daemon_core)
+    add_test(NAME config_file COMMAND config_file_test)
+    set_tests_properties(config_file PROPERTIES TIMEOUT 15)
+    find_package(Threads REQUIRED)
+    find_program(DBUS_RUN_SESSION dbus-run-session REQUIRED)
+    add_executable(dbus_proxy_restart_test tests/dbus_proxy_restart.cpp)
+    target_link_libraries(dbus_proxy_restart_test PRIVATE
+            jappeos_daemon_core Threads::Threads)
+    add_test(NAME dbus_proxy_restart
+            COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:dbus_proxy_restart_test>)
+    set_tests_properties(dbus_proxy_restart PROPERTIES TIMEOUT 30)
+
+    add_executable(dbus_unix_fd_test tests/dbus_unix_fd.cpp)
+    target_link_libraries(dbus_unix_fd_test PRIVATE jappeos_daemon_core)
+    add_test(NAME dbus_unix_fd
+            COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:dbus_unix_fd_test>)
+    set_tests_properties(dbus_unix_fd PROPERTIES TIMEOUT 15)
+endif()
