@@ -113,6 +113,20 @@ namespace JappeStudios::JappeOS::DaemonCore::Config
         return _map.erase(GetKey(entry));
     }
 
+    std::optional<std::reference_wrapper<ConfigEntry>> ConfigFile::GetEntry(const std::string& key)
+    {
+        if (!_isLoaded)
+            throw std::runtime_error("Config file is not loaded");
+
+        if (!IsValidPathOrName(key, true))
+            throw std::runtime_error("Invalid path or nil");
+
+        const auto it = _map.find(key);
+        if (it == _map.end())
+            return std::nullopt;
+        return std::ref(*it->second);
+    }
+
     ConfigFile ConfigFile::Open(const fs::path& path)
     {
         fs::path joined = FsUtils::GetConfigHome() / path.relative_path();

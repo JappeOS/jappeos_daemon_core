@@ -62,6 +62,7 @@ namespace JappeStudios::JappeOS::DaemonCore::Config
 
         ConfigEntry& AddEntry(std::string path, std::string name, TomlValue defaultValue);
         bool RemoveEntry(const ConfigEntry& entry);
+        std::optional<std::reference_wrapper<ConfigEntry>> GetEntry(const std::string& key);
 
     public:
         static ConfigFile Open(const fs::path& path);
@@ -175,6 +176,7 @@ namespace JappeStudios::JappeOS::DaemonCore::Config
 
         [[nodiscard]] std::string GetPath() const { return _path; }
         [[nodiscard]] std::string GetName() const { return _name; }
+        [[nodiscard]] std::string GetKey() const { return ConfigFile::GetKey(*this); }
 
     private:
         ConfigFile& _file;
