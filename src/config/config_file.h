@@ -26,6 +26,7 @@
 #include "utils/fs_utils.h"
 #include "../vendor/toml.hpp"
 #include "logging/logger.h"
+#include "utils/event.h"
 
 namespace fs = std::filesystem;
 
@@ -111,6 +112,8 @@ namespace JappeStudios::JappeOS::DaemonCore::Config
     class ConfigEntry
     {
     public:
+        Event<const TomlValue&> OnChange{ "OnChange" };
+
         ConfigEntry(
             ConfigFile& file,
             std::string path,

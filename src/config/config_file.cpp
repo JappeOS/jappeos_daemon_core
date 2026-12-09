@@ -496,6 +496,7 @@ namespace JappeStudios::JappeOS::DaemonCore::Config
 
         _value = std::move(value);
         _file.Save(10000);
+        OnChange(_value);
     }
 
 }
