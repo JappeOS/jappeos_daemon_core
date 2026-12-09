@@ -508,6 +508,9 @@ namespace JappeStudios::JappeOS::DaemonCore::Config
             );
         }
 
+        if (_value == value)
+            return;
+
         _value = std::move(value);
         _file.Save(10000);
         OnChange(_value);
