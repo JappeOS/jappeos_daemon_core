@@ -88,7 +88,11 @@ namespace JappeStudios::JappeOS::DaemonCore
         const std::function<std::unique_ptr<DBus::Connection>()> sessionConnectionFactory;
     };
 
-    class DaemonClass {};
+    class DaemonClass
+    {
+    public:
+        virtual ~DaemonClass() = default;
+    };
 
     class Daemon
     {
