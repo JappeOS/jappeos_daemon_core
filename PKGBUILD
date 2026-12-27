@@ -1,3 +1,3 @@
-pkgver=1.11.1
+pkgver=1.11.2
 _tag=main-v1.11.1-1
 pkgrel=1
